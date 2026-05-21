@@ -1,0 +1,5 @@
+[
+  {"state": "TAKEOFF", "lat_start": 40.067280, "lon_start": 32.555942, "lat_end": 40.090536, "lon_end": 32.575382, "alt": 2766.0},
+  {"state": "CRUISE", "lat": 39.800000, "lon": 32.800000, "alt": 10000.0, "speed": 700.0},
+  {"state": "LANDING", "lat_start": 40.067280, "lon_start": 32.555942, "lat_end": 40.090536, "lon_end": 32.575382, "alt": 2766.0,  "speed":160.0}
+]

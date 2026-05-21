@@ -1,0 +1,672 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8">
+  <title>Filo Harekat Merkezi (LTBA)</title>
+  <script src="https://cesium.com/downloads/cesiumjs/releases/1.107/Build/Cesium/Cesium.js"></script>
+  <link href="https://cesium.com/downloads/cesiumjs/releases/1.107/Build/Cesium/Widgets/widgets.css" rel="stylesheet">
+  <style>
+    body, html, #cesiumContainer {
+        width: 100%; height: 100%; margin: 0; padding: 0; overflow: hidden; background: #000;
+    }
+
+    #gForceOverlay {
+        position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+        box-shadow: inset 0 0 150px rgba(255, 0, 0, 0); pointer-events: none;
+        z-index: 5; transition: box-shadow 0.2s ease-in-out;
+    }
+    .high-g-warning {
+        box-shadow: inset 0 0 200px rgba(255, 0, 0, 0.8) !important;
+        animation: g-pulse 0.5s infinite alternate;
+    }
+    @keyframes g-pulse { from { box-shadow: inset 0 0 100px rgba(255,0,0,0.5); } to { box-shadow: inset 0 0 250px rgba(255,0,0,0.9); } }
+
+    #hud {
+        position: absolute; top: 15px; left: 15px; background: rgba(0, 25, 0, 0.85);
+        color: #00ff00; padding: 15px; font-family: 'Courier New', monospace; z-index: 10;
+        border: 1px solid #00ff00; border-radius: 5px; min-width: 330px; font-size: 14px;
+        transition: opacity 0.3s;
+    }
+
+    .hedef-text { color: #ffcc00; font-weight: bold; }
+    .ab-warning { color: #ff3333; font-weight: bold; animation: blink 1s linear infinite; }
+
+    #rightPanelContainer {
+        position: absolute; top: 15px; right: 15px; z-index: 10;
+        display: flex; flex-direction: column; align-items: flex-end; gap: 10px;
+    }
+
+    #togglePanelBtn {
+        background: rgba(0, 50, 0, 0.9); color: #0f0; border: 1px solid #0f0;
+        padding: 8px 15px; cursor: pointer; font-weight: bold; border-radius: 5px;
+        font-family: 'Courier New', monospace; margin-bottom: 5px; transition: 0.3s;
+    }
+    #togglePanelBtn:hover { background: rgba(0, 100, 0, 1); }
+
+    #controls {
+        display: flex; flex-direction: column; gap: 10px; width: 280px;
+        transition: transform 0.3s ease-in-out, opacity 0.3s;
+        transform-origin: top right;
+    }
+
+    .panel {
+        background: rgba(0, 25, 0, 0.85); border: 1px solid #00ff00;
+        padding: 12px; color: #00ff00; font-family: 'Courier New', monospace;
+        font-size: 12px; border-radius: 5px;
+    }
+
+    select {
+        width: 100%; background: #000; color: #00ffff; border: 1px solid #00ffff;
+        padding: 6px; font-weight: bold; margin-top: 5px; cursor: pointer;
+    }
+
+    button {
+        background: rgba(0, 25, 0, 0.8); color: #0f0; border: 1px solid #0f0;
+        padding: 10px; cursor: pointer; font-weight: bold; width: 100%;
+        margin-top: 5px; border-radius: 3px; transition: background 0.3s;
+    }
+
+    button:hover { background: rgba(0, 100, 0, 0.85); }
+    button.active { background: #0f0; color: #000; }
+
+    #btnTakeoff {
+        background: #ffcc00 !important; color: #000 !important;
+        font-size: 14px; padding: 12px; border: none; box-shadow: 0 0 10px rgba(255, 204, 0, 0.5);
+    }
+    #btnTakeoff:hover { background: #ffe066 !important; }
+
+    #btnAssign {
+        background: #ff00ff !important; color: #fff !important;
+        border-color: #ff00ff !important; margin-top: 10px;
+    }
+
+    #btnNewRoute {
+        display: none; background: #ff00ff !important; color: #fff !important;
+        border-color: #ff00ff !important; margin-top: 5px; animation: pulse 1.5s infinite;
+    }
+
+    #crashWarning {
+        display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+        background: rgba(255, 0, 0, 0.85); color: white; padding: 30px;
+        font-family: 'Courier New', monospace; font-size: 32px; font-weight: bold;
+        z-index: 100; border: 5px solid white; border-radius: 10px; text-align: center;
+        animation: blink 0.5s linear infinite;
+    }
+
+    @keyframes blink { 50% { opacity: 0.5; } }
+    @keyframes pulse {
+        0% { box-shadow: 0 0 0 0 rgba(255, 0, 255, 0.7); }
+        70% { box-shadow: 0 0 0 10px rgba(255, 0, 255, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(255, 0, 255, 0); }
+    }
+  </style>
+</head>
+<body>
+  <div id="gForceOverlay"></div>
+  <div id="hud">Sistem Başlatılıyor... Lütfen terminalden Python'u çalıştırın.</div>
+
+  <div id="rightPanelContainer">
+      <button id="togglePanelBtn">KONTROL PANELİNİ GİZLE [X]</button>
+
+      <div id="controls">
+        <div class="panel" style="border-color:#00ffff">
+            <label style="color:#00ffff"><b>📡 AKTİF UÇAK SEÇİCİ</b></label>
+            <select id="planeSelector"></select>
+        </div>
+
+        <button id="btnTrack" class="active">🎯 Chase Kamera (Kuyruk)</button>
+        <button id="btnFitRoute">🗺️ Taktik Harita (Tepe)</button>
+
+        <div id="takeoffPanel" class="panel" style="border-color:#ffcc00; display: none; text-align: center;">
+            <button id="btnTakeoff">🚀 KALKIŞI BAŞLAT</button>
+            <div style="font-size: 10px; color: #ffcc00; margin-top: 5px;">Sadece Seçili Uçak Pistten Kalkar</div>
+        </div>
+
+        <div class="panel" style="border-color:#ff00ff">
+            <label style="color:#ff00ff"><b>👁️ GÖRÜNÜM VE RADAR FİLTRESİ</b></label>
+            <select id="viewFilter" style="color:#ff00ff; border-color:#ff00ff;">
+                <option value="ALL">Tüm Filoyu ve Rotaları Göster</option>
+                <option value="ACTIVE">Sadece Seçili Uçağı Göster</option>
+                <option value="NONE">Haritayı Temizle (Gizle)</option>
+            </select>
+
+            <hr style="border-color: #ff00ff; opacity: 0.5; margin-top: 15px;">
+
+            <label style="color:#ff00ff; font-size: 10px;">GÖREV ATAMASI (SEÇİLİ UÇAK İÇİN)</label>
+            <select id="routeSelect" style="color:#ff00ff; border-color:#ff00ff;">
+                <option value="">Yükleniyor...</option>
+            </select>
+            <button id="btnAssign">✅ ROTAYA ATAYIN</button>
+        </div>
+
+        <div class="panel">
+            <label><b>UÇUŞ KONTROL MODU</b></label>
+            <button id="btnAuto" class="active" style="margin-top: 10px;">🤖 OTOPİLOT</button>
+            <button id="btnManual">🕹️ MANUEL</button>
+            <button id="btnModeRth" style="border-color: #ffcc00; color: #ffcc00;">🏠 EVE DÖN (RTH)</button>
+            <button id="btnNewRoute">📍 YENİ ROTAYI İZLE</button>
+        </div>
+      </div>
+  </div>
+
+  <div id="crashWarning"></div>
+  <div id="cesiumContainer"></div>
+
+<script>
+async function initCesium() {
+    Cesium.Ion.defaultAccessToken = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJqdGkiOiJiMzkxNTg3Mi03YmRlLTRlOWEtOTI5Ni02MmJmYWI1ODA5YmMiLCJpZCI6Mzk0Njk0LCJpYXQiOjE3NzY3NDc3NjN9._Ywi_sfJsSfSBk2mRTOVlPH_sUzG-j9Ftl2vCtUTqlM';
+
+    const terrainProvider = await Cesium.createWorldTerrainAsync();
+    
+    const viewer = new Cesium.Viewer('cesiumContainer', {
+        terrainProvider: terrainProvider,
+        animation: false,
+        timeline: false,
+        infoBox: false,
+        navigationHelpButton: false,
+        baseLayerPicker: false,
+        geocoder: false,
+        homeButton: false,
+        sceneModePicker: false
+    });
+
+    const historyDataSource = new Cesium.CustomDataSource('telemetryHistory');
+    viewer.dataSources.add(historyDataSource);
+
+    viewer.camera.flyTo({
+        destination: Cesium.Cartesian3.fromDegrees(28.836070, 40.977740, 3000)
+    });
+
+    let wsConnection = new WebSocket('ws://127.0.0.1:8081');
+
+    let fleet = {};
+    let activeCallsign = "Viper-1";
+    let activeControlMode = "AUTO_ROUTE";
+    let isChase = true;
+    let smoothCamHdg = 0;
+
+    let currentPlanePos = null;
+    let currentPlaneLon = null;
+    let currentPlaneLat = null;
+    let currentPlaneAlt = null;
+    let currentPlaneHdg = 0;
+
+    let keys = {};
+    let manualInputs = {ail: 0.0, ele: 0.0, thr: 0.5};
+    let abStartTime = {};
+    let sonKayitZamani = {};
+    let k_sayaci = {};
+
+    let availableRoutes = [];
+    let routeEntities = {};
+    let dynamicWaypointEntities = {};
+
+    let camDistance = 150.0;
+    let camHeadingOffset = 0.0;
+    let camPitchOffset = 10.0;
+    let isMouseDragging = false;
+
+    let planeAssignedRoutes = { "Viper-1": "rota" };
+
+    const AIRCRAFT_COLORS = {
+        "Viper-1": Cesium.Color.CYAN,
+        "Viper-2": Cesium.Color.ORANGE,
+        "Viper-3": Cesium.Color.LIME,
+        "Viper-4": Cesium.Color.MAGENTA,
+        "Viper-5": Cesium.Color.YELLOW
+    };
+
+    async function scanLocalRoutes() {
+        let foundRoutes = [];
+        const filesToCheck = ['rota', 'rota1', 'rota2', 'rota3', 'rota4', 'rota5'];
+        
+        for(let file of filesToCheck) {
+            try {
+                let res = await fetch(`./${file}.json`);
+                if(res.ok) {
+                    let data = await res.json();
+                    if(data && data.length > 0) { 
+                        foundRoutes.push(file);
+                        routeEntities[file] = [];
+                    }
+                }
+            } catch(e) {}
+        }
+        
+        const routeSelect = document.getElementById('routeSelect');
+        routeSelect.innerHTML = ''; 
+
+        if(foundRoutes.length === 0) {
+            availableRoutes = ['rota'];
+            routeEntities['rota'] = [];
+            let opt = document.createElement('option');
+            opt.value = "rota";
+            opt.text = "ROTA.json (Varsayılan)";
+            routeSelect.add(opt);
+        } else {
+            availableRoutes = foundRoutes;
+            availableRoutes.forEach(r => {
+                let opt = document.createElement('option');
+                opt.value = r;
+                opt.text = `${r.toUpperCase()}.json Görevi`;
+                routeSelect.add(opt);
+            });
+        }
+        
+        planeAssignedRoutes[activeCallsign] = availableRoutes[0];
+        drawRoutes();
+    }
+
+    scanLocalRoutes();
+
+    function focusTopDownCamera() {
+        if (currentPlaneLon !== null && currentPlaneLat !== null) {
+            viewer.camera.flyTo({
+                destination: Cesium.Cartesian3.fromDegrees(currentPlaneLon, currentPlaneLat, (currentPlaneAlt * 0.3048) + 4000),
+                orientation: { heading: 0.0, pitch: Cesium.Math.toRadians(-90.0), roll: 0.0 },
+                duration: 1.0
+            });
+        }
+    }
+
+    let panelVisible = true;
+    document.getElementById('togglePanelBtn').onclick = () => {
+        const controls = document.getElementById('controls');
+        const btn = document.getElementById('togglePanelBtn');
+        if(panelVisible) {
+            controls.style.transform = 'scale(0)';
+            controls.style.opacity = '0';
+            setTimeout(() => controls.style.display = 'none', 300);
+            btn.innerText = "KONTROL PANELİNİ AÇ [+]";
+        } else {
+            controls.style.display = 'flex';
+            setTimeout(() => { controls.style.transform = 'scale(1)'; controls.style.opacity = '1'; }, 10);
+            btn.innerText = "KONTROL PANELİNİ GİZLE [X]";
+        }
+        panelVisible = !panelVisible;
+    };
+
+    document.getElementById('planeSelector').addEventListener('change', (e) => {
+        activeCallsign = e.target.value;
+        smoothCamHdg = 0;
+        updateVisibility();
+        if (!isChase) setTimeout(focusTopDownCamera, 200);
+
+        if (dynamicWaypointEntities[activeCallsign] && dynamicWaypointEntities[activeCallsign].length > 0) {
+            document.getElementById('btnNewRoute').style.display = 'block';
+        } else {
+            document.getElementById('btnNewRoute').style.display = 'none';
+        }
+    });
+
+    document.addEventListener('keydown', (e) => {
+        keys[e.key] = true;
+        if(activeControlMode === "MANUAL" && ["ArrowUp","ArrowDown","ArrowLeft","ArrowRight"].includes(e.key)){
+            e.preventDefault();
+        }
+    });
+    document.addEventListener('keyup', (e) => { keys[e.key] = false; });
+
+    document.getElementById('btnTrack').onclick = () => {
+        isChase = true;
+        document.getElementById('btnTrack').classList.add('active');
+        document.getElementById('btnFitRoute').classList.remove('active');
+    };
+
+    document.getElementById('btnFitRoute').onclick = () => {
+        isChase = false;
+        document.getElementById('btnTrack').classList.remove('active');
+        document.getElementById('btnFitRoute').classList.add('active');
+        focusTopDownCamera();
+    };
+
+    document.getElementById('btnTakeoff').onclick = () => { if(wsConnection.readyState === 1) wsConnection.send(JSON.stringify({type: "START_TAKEOFF", target: activeCallsign})); };
+    document.getElementById('btnAuto').onclick = () => { if(wsConnection.readyState === 1) wsConnection.send(JSON.stringify({type: "MODE", target: activeCallsign, mode: "AUTO_ROUTE"})); };
+    document.getElementById('btnManual').onclick = () => {
+        if(wsConnection.readyState === 1) {
+            manualInputs = {ail: 0.0, ele: 0.0, thr: 0.5};
+            wsConnection.send(JSON.stringify({type: "MODE", target: activeCallsign, mode: "MANUAL"}));
+        }
+    };
+    document.getElementById('btnModeRth').onclick = () => { if(wsConnection.readyState === 1) wsConnection.send(JSON.stringify({type: "MODE", target: activeCallsign, mode: "AUTO_RTH"})); };
+    document.getElementById('btnNewRoute').onclick = () => {
+        if(wsConnection.readyState === 1) {
+            wsConnection.send(JSON.stringify({type: "START_NEW_ROUTE", target: activeCallsign}));
+            document.getElementById('btnNewRoute').classList.add('active');
+            document.getElementById('btnNewRoute').style.animation = 'none';
+        }
+    };
+
+    document.getElementById('btnAssign').onclick = () => {
+        if(wsConnection.readyState === 1) {
+            let rid = document.getElementById('routeSelect').value;
+            wsConnection.send(JSON.stringify({type: "CHANGE_ROUTE", target: activeCallsign, route_id: rid}));
+            planeAssignedRoutes[activeCallsign] = rid;
+            updateVisibility();
+        }
+    };
+
+    document.getElementById('viewFilter').addEventListener('change', updateVisibility);
+
+    function updateVisibility() {
+        const mode = document.getElementById('viewFilter').value;
+
+        const historyEntities = historyDataSource.entities.values;
+        for (let i = 0; i < historyEntities.length; i++) {
+            const ent = historyEntities[i];
+            const planeId = ent.id.split('_k')[0];
+            if (mode === "NONE") ent.show = false;
+            else if (mode === "ACTIVE") ent.show = (planeId === activeCallsign);
+            else ent.show = true;
+        }
+
+        Object.keys(fleet).forEach(callsign => {
+            if(fleet[callsign].ent.path) {
+                if (mode === "NONE") fleet[callsign].ent.path.show = false;
+                else if (mode === "ACTIVE") fleet[callsign].ent.path.show = (callsign === activeCallsign);
+                else fleet[callsign].ent.path.show = true;
+            }
+        });
+
+        availableRoutes.forEach(r_id => {
+            let shouldShow = false;
+            if (mode === "ALL") shouldShow = true;
+            else if (mode === "ACTIVE") {
+                let currentActiveRoute = planeAssignedRoutes[activeCallsign] || availableRoutes[0];
+                shouldShow = (r_id === currentActiveRoute);
+            }
+            if(routeEntities[r_id]) routeEntities[r_id].forEach(ent => ent.show = shouldShow);
+        });
+    }
+
+    const handler = new Cesium.ScreenSpaceEventHandler(viewer.scene.canvas);
+    handler.setInputAction(function(click) { if(isChase) isMouseDragging = true; }, Cesium.ScreenSpaceEventType.LEFT_DOWN);
+    handler.setInputAction(function(movement) {
+        if (isMouseDragging && isChase) {
+            camHeadingOffset -= (movement.endPosition.x - movement.startPosition.x) * 0.3;
+            camPitchOffset += (movement.endPosition.y - movement.startPosition.y) * 0.3;
+            if(camPitchOffset > 85.0) camPitchOffset = 85.0;
+            if(camPitchOffset < -10.0) camPitchOffset = -10.0;
+        }
+    }, Cesium.ScreenSpaceEventType.MOUSE_MOVE);
+    handler.setInputAction(function(click) { isMouseDragging = false; }, Cesium.ScreenSpaceEventType.LEFT_UP);
+    handler.setInputAction(function(wheel) {
+        if(isChase) {
+            camDistance -= wheel * 0.05;
+            if(camDistance < 20.0) camDistance = 20.0;
+            if(camDistance > 2000.0) camDistance = 2000.0;
+        }
+    }, Cesium.ScreenSpaceEventType.WHEEL);
+
+    viewer.scene.preRender.addEventListener(function(scene, time) {
+        if (isChase && currentPlanePos) {
+            let diff = currentPlaneHdg - smoothCamHdg;
+            diff = ((diff + 540) % 360) - 180;
+            smoothCamHdg += diff * 0.05;
+            smoothCamHdg = (smoothCamHdg + 360) % 360;
+
+            const hpr = new Cesium.HeadingPitchRoll(Cesium.Math.toRadians(smoothCamHdg - 90), 0.0, 0.0);
+            const transform = Cesium.Transforms.headingPitchRollToFixedFrame(currentPlanePos, hpr);
+            const pitchRad = Cesium.Math.toRadians(camPitchOffset);
+            const hdgRad = Cesium.Math.toRadians(camHeadingOffset);
+            const xOffset = -camDistance * Math.cos(pitchRad) * Math.cos(hdgRad);
+            const yOffset = -camDistance * Math.cos(pitchRad) * Math.sin(hdgRad);
+            const zOffset = camDistance * Math.sin(pitchRad);
+
+            viewer.camera.lookAtTransform(transform, new Cesium.Cartesian3(xOffset, yOffset, zOffset));
+        } else if (!isChase) {
+            if (!viewer.camera.transform.equals(Cesium.Matrix4.IDENTITY)) {
+                viewer.camera.lookAtTransform(Cesium.Matrix4.IDENTITY);
+            }
+        }
+    });
+
+    setInterval(() => {
+        if(wsConnection.readyState === 1 && fleet[activeCallsign]?.mode === "MANUAL") {
+            if(keys['ArrowUp']) manualInputs.ele = Math.min(1.0, manualInputs.ele + 0.15);
+            else if(keys['ArrowDown']) manualInputs.ele = Math.max(-1.0, manualInputs.ele - 0.15);
+            else manualInputs.ele *= 0.7;
+
+            if(keys['ArrowLeft']) manualInputs.ail = Math.max(-1.0, manualInputs.ail - 0.15);
+            else if(keys['ArrowRight']) manualInputs.ail = Math.min(1.0, manualInputs.ail + 0.15);
+            else manualInputs.ail *= 0.7;
+
+            if(keys['w'] || keys['W']) manualInputs.thr = Math.min(1.0, manualInputs.thr + 0.05);
+            if(keys['s'] || keys['S']) manualInputs.thr = Math.max(0.0, manualInputs.thr - 0.05);
+
+            wsConnection.send(JSON.stringify({
+                type: "MANUAL_CTRL", target: activeCallsign,
+                ail: manualInputs.ail, ele: manualInputs.ele, thr: manualInputs.thr
+            }));
+        }
+    }, 50);
+
+    async function drawRoutes() {
+        const colors = [Cesium.Color.ORANGE, Cesium.Color.AQUA, Cesium.Color.RED, Cesium.Color.YELLOW, Cesium.Color.LIME];
+        let colorIdx = 0;
+
+        for(let r_name of availableRoutes) {
+            try {
+                const response = await fetch(`./${r_name}.json`);
+                const data = await response.json();
+                const c = colors[colorIdx % colors.length];
+                colorIdx++;
+
+                data.forEach((wp, i) => {
+                    const safeAlt = wp.alt || 4000.0;
+                    const altMeters = safeAlt * 0.3048;
+                    let isVisible = true;
+
+                    if(wp.state === "TAKEOFF" || wp.state === "LANDING") {
+                        routeEntities[r_name].push(viewer.entities.add({ position: Cesium.Cartesian3.fromDegrees(wp.lon_start, wp.lat_start, altMeters), point: {pixelSize: 8, color: c}, show: isVisible }));
+                        routeEntities[r_name].push(viewer.entities.add({ position: Cesium.Cartesian3.fromDegrees(wp.lon_end, wp.lat_end, altMeters), point: {pixelSize: 8, color: c}, show: isVisible }));
+                        routeEntities[r_name].push(viewer.entities.add({ polyline: { positions: Cesium.Cartesian3.fromDegreesArrayHeights([wp.lon_start, wp.lat_start, altMeters, wp.lon_end, wp.lat_end, altMeters]), width: 4, material: c }, show: isVisible }));
+                    }
+                    else {
+                        routeEntities[r_name].push(viewer.entities.add({
+                            position: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, altMeters),
+                            point: {pixelSize: 10, color: c, outlineColor: Cesium.Color.WHITE, outlineWidth: 1},
+                            label: { text: `${r_name.toUpperCase()}-${i+1}`, font: '10pt monospace', style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -15), disableDepthTestDistance: Number.POSITIVE_INFINITY },
+                            show: isVisible
+                        }));
+
+                        if(wp.state === "ORBIT") {
+                            let radiusMeters = wp.radius || 2500.0;
+                            routeEntities[r_name].push(viewer.entities.add({
+                                position: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, altMeters),
+                                ellipse: { semiMinorAxis: radiusMeters, semiMajorAxis: radiusMeters, height: altMeters, fill: false, outline: true, outlineColor: c, outlineWidth: 2 },
+                                show: isVisible
+                            }));
+                        }
+                    }
+                });
+            } catch(e) {}
+        }
+        updateVisibility();
+    }
+
+    wsConnection.onmessage = (event) => {
+        const msg = JSON.parse(event.data);
+
+        if (msg.type === "NEW_WAYPOINT") {
+            let t_id = msg.target || activeCallsign;
+            if(dynamicWaypointEntities[t_id]) dynamicWaypointEntities[t_id].forEach(ent => viewer.entities.remove(ent));
+            dynamicWaypointEntities[t_id] = [];
+
+            const wp = msg.wp;
+            const altMeters = (wp.alt || 4000.0) * 0.3048;
+            const radiusMeters = wp.radius || 2500.0;
+            let color = AIRCRAFT_COLORS[t_id] || Cesium.Color.MAGENTA;
+
+            let pEnt = viewer.entities.add({
+                position: Cesium.Cartesian3.fromDegrees(wp.lon, wp.lat, altMeters),
+                point: { pixelSize: 15, color: color, outlineColor: Cesium.Color.WHITE, outlineWidth: 2 },
+                ellipse: { semiMinorAxis: radiusMeters, semiMajorAxis: radiusMeters, height: altMeters, fill: false, outline: true, outlineColor: color, outlineWidth: 3 },
+                label: { text: `${t_id} D-WP`, font: 'bold 12pt monospace', style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -15), disableDepthTestDistance: Number.POSITIVE_INFINITY }
+            });
+            dynamicWaypointEntities[t_id].push(pEnt);
+
+            if(t_id === activeCallsign) { document.getElementById('btnNewRoute').style.display = 'block'; }
+            return;
+        }
+
+        if (msg.type !== "FLEET_TELEMETRY") return;
+
+        // Çelik Kalkan: thr_cmd eksikse patlamaması için eklendi
+        msg.fleet = msg.fleet.filter(p => {
+            if (isNaN(p.lat) || isNaN(p.lon) || isNaN(p.alt) || isNaN(p.hdg) || isNaN(p.pch) || isNaN(p.rol) || isNaN(p.thr_cmd)) return false;
+            return true;
+        });
+
+        const selector = document.getElementById('planeSelector');
+        if(selector.options.length === 0 && msg.fleet.length > 0) {
+            msg.fleet.forEach(p => {
+                let o = document.createElement('option'); o.value = p.callsign; o.text = `✈️ ${p.callsign}`; selector.add(o);
+            });
+            selector.value = activeCallsign;
+        }
+
+        let activePlaneData = msg.fleet.find(f => f.callsign === activeCallsign);
+        if(activePlaneData) {
+            currentPlaneLon = activePlaneData.lon;
+            currentPlaneLat = activePlaneData.lat;
+            currentPlaneAlt = activePlaneData.alt;
+        }
+
+        msg.fleet.forEach(p => {
+            let pColor = AIRCRAFT_COLORS[p.callsign] || Cesium.Color.WHITE;
+
+            if(!fleet[p.callsign]) {
+                fleet[p.callsign] = {
+                    ent: viewer.entities.add({
+                        model: {uri: './hurjet.glb', scale: 30.0, minimumPixelSize: 32},
+                        path: { resolution: 1, width: 3, leadTime: 0, trailTime: 10, material: new Cesium.PolylineGlowMaterialProperty({glowPower: 0.1, color: pColor}) }
+                    }),
+                    label: viewer.entities.add({
+                        label: {font: 'bold 11pt monospace', style: Cesium.LabelStyle.FILL_AND_OUTLINE, verticalOrigin: Cesium.VerticalOrigin.BOTTOM, pixelOffset: new Cesium.Cartesian2(0, -40), disableDepthTestDistance: Number.POSITIVE_INFINITY}
+                    })
+                };
+                sonKayitZamani[p.callsign] = -5;
+                k_sayaci[p.callsign] = 0;
+                abStartTime[p.callsign] = null;
+            }
+
+            fleet[p.callsign].mode = p.flight_mode;
+
+            const aglMeters = (p.agl || 0) * 0.3048;
+            const zeminH = viewer.scene.globe.getHeight(Cesium.Cartographic.fromDegrees(p.lon, p.lat)) || 0;
+            const visualH = (aglMeters < 100) ? zeminH + Math.max(0, aglMeters - 1.7) : p.alt * 0.3048;
+
+            let pos = Cesium.Cartesian3.fromDegrees(p.lon, p.lat, visualH);
+            let orient = Cesium.Transforms.headingPitchRollQuaternion(pos, Cesium.HeadingPitchRoll.fromDegrees(p.hdg-90, p.pch, p.rol));
+
+            fleet[p.callsign].ent.position = pos;
+            fleet[p.callsign].ent.orientation = orient;
+
+            if (p.callsign === activeCallsign && !p.is_stopped) currentPlanePos = pos;
+
+            if(activePlaneData && p.callsign !== activeCallsign) {
+                let distToActive = Cesium.Cartesian3.distance(pos, Cesium.Cartesian3.fromDegrees(activePlaneData.lon, activePlaneData.lat, visualH));
+                fleet[p.callsign].label.label.text = `${p.callsign}\n(${(distToActive/1000).toFixed(1)} km)`;
+            } else {
+                fleet[p.callsign].label.label.text = p.callsign;
+            }
+            fleet[p.callsign].label.position = pos;
+
+            if (p.phase !== "BEKLEME" && p.spd > 10.0) {
+                if (p.time - sonKayitZamani[p.callsign] >= 3.0) {
+                    sonKayitZamani[p.callsign] = p.time;
+                    k_sayaci[p.callsign]++;
+                    const filterMode = document.getElementById('viewFilter').value;
+                    let shouldShowPoint = false;
+
+                    if (filterMode === "ALL") shouldShowPoint = true;
+                    else if (filterMode === "ACTIVE" && p.callsign === activeCallsign) shouldShowPoint = true;
+
+                    historyDataSource.entities.add({
+                        id: p.callsign + '_k' + k_sayaci[p.callsign],
+                        position: pos,
+                        show: shouldShowPoint,
+                        point: { pixelSize: 8, color: pColor, outlineColor: Cesium.Color.BLACK, outlineWidth: 1, disableDepthTestDistance: Number.POSITIVE_INFINITY }
+                    });
+                }
+            }
+
+            if(p.callsign === activeCallsign) {
+                if (!p.is_stopped) {
+                    currentPlaneHdg = p.hdg;
+                    if (smoothCamHdg === 0 && currentPlaneHdg !== 0) smoothCamHdg = currentPlaneHdg;
+                }
+
+                if(activeControlMode !== p.flight_mode) {
+                    activeControlMode = p.flight_mode;
+                    document.querySelectorAll('.panel button').forEach(b => b.classList.remove('active'));
+                    if(p.flight_mode === "AUTO_ROUTE") document.getElementById('btnAuto').classList.add('active');
+                    else if(p.flight_mode === "MANUAL") document.getElementById('btnManual').classList.add('active');
+                }
+
+                document.getElementById('takeoffPanel').style.display = (p.phase === "BEKLEME") ? 'block' : 'none';
+
+                let isDangerPhase = (activeControlMode === "MANUAL" && p.spd > 50) || (!p.mode.includes("TAKEOFF") && !p.mode.includes("LANDING") && !p.mode.includes("BEKLEME"));
+                const warningElement = document.getElementById('crashWarning');
+                if (isDangerPhase) {
+                    if (aglMeters <= 300.0 && aglMeters > 2.0) {
+                        warningElement.style.display = 'block';
+                        warningElement.innerHTML = `⚠️ TERRAIN! PULL UP! ⚠️<br><small>${aglMeters.toFixed(0)} M</small>`;
+                        warningElement.style.background = 'rgba(255, 140, 0, 0.85)';
+                    } else if (aglMeters <= 2.0) {
+                        warningElement.style.display = 'block';
+                        warningElement.innerHTML = `💀 ÇARPIŞMA 💀<br><small>${p.spd.toFixed(0)} KTS</small>`;
+                        warningElement.style.background = 'rgba(255, 0, 0, 0.85)';
+                    } else { warningElement.style.display = 'none'; }
+                } else { warningElement.style.display = 'none'; }
+
+                const gOverlay = document.getElementById('gForceOverlay');
+                if (p.g_load > 5.0) gOverlay.classList.add('high-g-warning');
+                else gOverlay.classList.remove('high-g-warning');
+
+                if(p.thrust > 20000) { if(!abStartTime[p.callsign]) abStartTime[p.callsign] = p.time; }
+                else { abStartTime[p.callsign] = null; }
+
+                let abHtml = "";
+                if(abStartTime[p.callsign] && (p.time - abStartTime[p.callsign] >= 5.0)) abHtml = `<span class='ab-warning'>🔥 AFTERBURNER AKTİF</span><br>`;
+
+                let modeColor = (activeControlMode === "MANUAL") ? "#ffcc00" : "#00ff00";
+                let fuelPercent = ((p.fuel / 7162.0) * 100).toFixed(1);
+                
+                // --- HUD EKRANINA GAZ KOLU VE İTKİ GÜCÜ EKLENDİ ---
+                let throttlePercent = (p.thr_cmd * 100).toFixed(0);
+
+                let gColor = "yellow";
+                if(p.g_load > 4.0 || p.g_load < -1.5) gColor = "red";
+                else if(p.g_load > 2.0 || p.g_load < 0.0) gColor = "orange";
+
+                let assignedR = planeAssignedRoutes[p.callsign] || "Mevcut Rota";
+                let gvName = (p.target_wp && p.target_wp.includes("D-WP")) ? "Dinamik Hedef (Terminal)" : assignedR.toUpperCase();
+
+                document.getElementById('hud').innerHTML = `
+                    <b>📡 ${p.callsign} KONTROL PANELİ</b><br>
+                    -------------------------<br>
+                    GÖREV : <span style="color:#00ffff">${gvName}</span><br>
+                    DURUM : <span style="color: ${modeColor}; font-weight: bold; font-size: 16px;">${p.mode}</span><br>
+                    <span class="hedef-text">HEDEF : ${p.target_wp} (${(p.dist / 1000).toFixed(1)} KM)</span><br>
+                    -------------------------<br>
+                    RAKIM : ${p.alt.toFixed(0)} FT (ASL) | <span style="color: yellow;">${aglMeters.toFixed(0)} M (AGL)</span><br>
+                    HIZ   : ${p.spd.toFixed(1)} KTS<br>
+                    G-YÜKÜ: <span style="color: ${gColor}; font-weight: bold;">${p.g_load.toFixed(2)} G</span><br>
+                    YAKIT : ${p.fuel.toFixed(0)} LBS <span style="color: #0ff;">(%${fuelPercent})</span><br>
+                    GAZ KOLU: %${throttlePercent}<br>
+                    İTKİ GÜCÜ: ${p.thrust.toFixed(0)} LBS<br>
+                    ${abHtml}
+                    -------------------------<br>
+                    HDG: ${p.hdg.toFixed(1)}° | PCH: ${p.pch.toFixed(1)}° | ROL: ${p.rol.toFixed(1)}°
+                `;
+            }
+        });
+    };
+}
+
+initCesium();
+</script>
+</body>
+</html>
