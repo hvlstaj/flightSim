@@ -1,2 +1,6 @@
+<<<<<<< HEAD
 *.glb filter=lfs diff=lfs merge=lfs -text
 *.zip filter=lfs diff=lfs merge=lfs -text
+=======
+cesium-flight.zip filter=lfs diff=lfs merge=lfs -text
+>>>>>>> 128450b3c48046c768ce279e87ae7f4dcc8f3357
